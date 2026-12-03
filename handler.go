@@ -87,7 +87,14 @@ func (h *CacheHandler) loadFromCache(req *http.Request, cnf *ClientConfig) *http
 }
 
 func (h *CacheHandler) saveToCache(res *http.Response, cnf *ClientConfig) {
-	dump, err := httputil.DumpResponse(res, true)
+	cached := *res
+	cached.Header = res.Header.Clone()
+	cached.Header.Del(uh.SetCookie)
+	cached.Trailer = res.Trailer.Clone()
+	cached.Trailer.Del(uh.SetCookie)
+	dump, err := httputil.DumpResponse(&cached, true)
+	// DumpResponse replaces the consumed body with a readable copy.
+	res.Body = cached.Body
 	if err != nil {
 		h.logger.Error("can't dump response")
 		return

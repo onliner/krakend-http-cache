@@ -1,8 +1,10 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	uh "github.com/go-http-utils/headers"
@@ -114,6 +116,67 @@ func TestHandleNotSupportedMethods(t *testing.T) {
 		assert.Equal(t, http.StatusNotImplemented, rr.Result().StatusCode, "Status code mismatch")
 		assert.Empty(t, rr.Body.String(), "Body mismatch")
 	}
+}
+
+func TestHandleSetCookie(t *testing.T) {
+	setup(t)
+	defer teardown(t)
+
+	cookies := []string{"session=first; Path=/; HttpOnly", "preferences=dark; Path=/"}
+	responder := httpmock.NewStringResponder(http.StatusCreated, body).HeaderSet(http.Header{
+		uh.SetCookie:      cookies,
+		"X-Custom-Header": {"first", "second"},
+	})
+	httpmock.RegisterResponder(http.MethodGet, "/test", responder)
+
+	for i := 0; i < 2; i++ {
+		rr := testClient(newRequest(http.MethodGet, nil))
+		assert.Equal(t, http.StatusCreated, rr.Result().StatusCode)
+		assert.Equal(t, body, rr.Body.String())
+		assert.Equal(t, []string{"first", "second"}, rr.Header().Values("X-Custom-Header"))
+		if i == 0 {
+			assert.Equal(t, cookies, rr.Header().Values(uh.SetCookie))
+		} else {
+			assert.Empty(t, rr.Header().Values(uh.SetCookie))
+		}
+	}
+
+	assert.Equal(t, 1, httpmock.GetTotalCallCount())
+	cached, err := GetCache(conn).Fetch(cacheKey(newRequest(http.MethodGet, nil), &ClientConfig{}))
+	assert.NoError(t, err)
+	assert.NotContains(t, cached, uh.SetCookie)
+	assert.NotContains(t, cached, "session=first")
+	assert.NotContains(t, cached, "preferences=dark")
+}
+
+func TestSaveToCacheSetCookieTrailer(t *testing.T) {
+	setup(t)
+	defer teardown(t)
+
+	res := &http.Response{
+		StatusCode:       http.StatusOK,
+		Header:           http.Header{uh.SetCookie: {"session=first"}},
+		Trailer:          http.Header{uh.SetCookie: {"session=trailer"}, "X-Custom-Trailer": {"preserved"}},
+		Body:             io.NopCloser(strings.NewReader(body)),
+		ContentLength:    -1,
+		TransferEncoding: []string{"chunked"},
+		ProtoMajor:       1,
+		ProtoMinor:       1,
+		Request:          newRequest(http.MethodGet, nil),
+	}
+	NewCacheHandler(http.DefaultClient, noopLogger{}).saveToCache(res, &ClientConfig{Conn: conn, Ttl: 60})
+
+	cached, err := GetCache(conn).Fetch(cacheKey(res.Request, &ClientConfig{}))
+	assert.NoError(t, err)
+	assert.NotContains(t, cached, uh.SetCookie)
+	assert.NotContains(t, cached, "session=")
+	assert.Contains(t, cached, "X-Custom-Trailer: preserved")
+	assert.Equal(t, "session=first", res.Header.Get(uh.SetCookie))
+	assert.Equal(t, "session=trailer", res.Trailer.Get(uh.SetCookie))
+	remaining, err := io.ReadAll(res.Body)
+	assert.NoError(t, err)
+	assert.Equal(t, body, string(remaining))
+	assert.NoError(t, res.Body.Close())
 }
 
 func TestHandleStale(t *testing.T) {
