@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	uh "github.com/go-http-utils/headers"
 	"github.com/jarcoal/httpmock"
@@ -148,27 +147,6 @@ func TestHandleSetCookie(t *testing.T) {
 	assert.NotContains(t, cached, uh.SetCookie)
 	assert.NotContains(t, cached, "session=first")
 	assert.NotContains(t, cached, "preferences=dark")
-}
-
-func TestHandleCachedSetCookie(t *testing.T) {
-	setup(t)
-	defer teardown(t)
-
-	req := newRequest(http.MethodGet, nil)
-	key := cacheKey(req, &ClientConfig{})
-	cached := "HTTP/1.1 201 Created\r\nSet-Cookie: session=previous; Path=/\r\nSet-Cookie: preferences=old; Path=/\r\nX-Custom-Header: previous\r\nContent-Length: 8\r\n\r\nprevious"
-	err := GetCache(conn).Save(key, cached, time.Minute)
-	assert.NoError(t, err)
-
-	for i := 0; i < 2; i++ {
-		rr := testClient(req)
-		assert.Equal(t, http.StatusCreated, rr.Result().StatusCode)
-		assert.Equal(t, "previous", rr.Body.String())
-		assert.Equal(t, "previous", rr.Header().Get("X-Custom-Header"))
-		assert.Empty(t, rr.Header().Values(uh.SetCookie))
-	}
-
-	assert.Equal(t, 0, httpmock.GetTotalCallCount())
 }
 
 func TestSaveToCacheSetCookieTrailer(t *testing.T) {

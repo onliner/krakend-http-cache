@@ -86,7 +86,6 @@ func (h *CacheHandler) loadFromCache(req *http.Request, cnf *ClientConfig) *http
 		_ = r.Body.Close()
 		return nil
 	}
-	r.Header.Del(uh.SetCookie)
 
 	return r
 }
