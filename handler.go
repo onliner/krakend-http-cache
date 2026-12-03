@@ -82,10 +82,6 @@ func (h *CacheHandler) loadFromCache(req *http.Request, cnf *ClientConfig) *http
 		h.logger.Error("can't read from cache")
 		return nil
 	}
-	if !isResponseCacheable(r) {
-		_ = r.Body.Close()
-		return nil
-	}
 
 	return r
 }
