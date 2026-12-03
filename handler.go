@@ -86,12 +86,20 @@ func (h *CacheHandler) loadFromCache(req *http.Request, cnf *ClientConfig) *http
 		_ = r.Body.Close()
 		return nil
 	}
+	r.Header.Del(uh.SetCookie)
 
 	return r
 }
 
 func (h *CacheHandler) saveToCache(res *http.Response, cnf *ClientConfig) {
-	dump, err := httputil.DumpResponse(res, true)
+	cached := *res
+	cached.Header = res.Header.Clone()
+	cached.Header.Del(uh.SetCookie)
+	cached.Trailer = res.Trailer.Clone()
+	cached.Trailer.Del(uh.SetCookie)
+	dump, err := httputil.DumpResponse(&cached, true)
+	// DumpResponse replaces the consumed body with a readable copy.
+	res.Body = cached.Body
 	if err != nil {
 		h.logger.Error("can't dump response")
 		return
@@ -131,7 +139,7 @@ func (h *CacheHandler) writeResponse(w http.ResponseWriter, res *http.Response) 
 }
 
 func isResponseCacheable(r *http.Response) bool {
-	return r.StatusCode >= 200 && r.StatusCode <= 299 && len(r.Header.Values(uh.SetCookie)) == 0
+	return r.StatusCode >= 200 && r.StatusCode <= 299
 }
 
 func cloneRequest(req *http.Request) *http.Request {
