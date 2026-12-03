@@ -82,6 +82,10 @@ func (h *CacheHandler) loadFromCache(req *http.Request, cnf *ClientConfig) *http
 		h.logger.Error("can't read from cache")
 		return nil
 	}
+	if !isResponseCacheable(r) {
+		_ = r.Body.Close()
+		return nil
+	}
 
 	return r
 }
@@ -127,7 +131,7 @@ func (h *CacheHandler) writeResponse(w http.ResponseWriter, res *http.Response) 
 }
 
 func isResponseCacheable(r *http.Response) bool {
-	return r.StatusCode >= 200 && r.StatusCode <= 299
+	return r.StatusCode >= 200 && r.StatusCode <= 299 && len(r.Header.Values(uh.SetCookie)) == 0
 }
 
 func cloneRequest(req *http.Request) *http.Request {

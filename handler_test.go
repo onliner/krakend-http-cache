@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	uh "github.com/go-http-utils/headers"
 	"github.com/jarcoal/httpmock"
@@ -114,6 +115,47 @@ func TestHandleNotSupportedMethods(t *testing.T) {
 		assert.Equal(t, http.StatusNotImplemented, rr.Result().StatusCode, "Status code mismatch")
 		assert.Empty(t, rr.Body.String(), "Body mismatch")
 	}
+}
+
+func TestHandleSetCookie(t *testing.T) {
+	setup(t)
+	defer teardown(t)
+
+	cookies := []string{"session=first; Path=/; HttpOnly", "preferences=dark; Path=/"}
+	responder := httpmock.NewStringResponder(http.StatusOK, body).HeaderSet(http.Header{"Set-Cookie": cookies})
+	httpmock.RegisterResponder(http.MethodGet, "/test", responder)
+
+	for i := 0; i < 2; i++ {
+		rr := testClient(newRequest(http.MethodGet, nil))
+		assert.Equal(t, http.StatusOK, rr.Result().StatusCode)
+		assert.Equal(t, body, rr.Body.String())
+		assert.Equal(t, cookies, rr.Header().Values("Set-Cookie"))
+	}
+
+	assert.Equal(t, 2, httpmock.GetTotalCallCount())
+	_, err := GetCache(conn).Fetch(cacheKey(newRequest(http.MethodGet, nil), &ClientConfig{}))
+	assert.Error(t, err)
+}
+
+func TestHandleCachedSetCookie(t *testing.T) {
+	setup(t)
+	defer teardown(t)
+
+	req := newRequest(http.MethodGet, nil)
+	key := cacheKey(req, &ClientConfig{})
+	cached := "HTTP/1.1 200 OK\r\nSet-Cookie: session=previous; Path=/\r\nContent-Length: 8\r\n\r\nprevious"
+	err := GetCache(conn).Save(key, cached, time.Minute)
+	assert.NoError(t, err)
+	registerResponse(http.MethodGet, http.StatusOK, nil)
+
+	for i := 0; i < 2; i++ {
+		rr := testClient(req)
+		assert.Equal(t, http.StatusOK, rr.Result().StatusCode)
+		assert.Equal(t, body, rr.Body.String())
+		assert.Empty(t, rr.Header().Values("Set-Cookie"))
+	}
+
+	assert.Equal(t, 1, httpmock.GetTotalCallCount())
 }
 
 func TestHandleStale(t *testing.T) {
